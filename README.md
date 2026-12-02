@@ -18,7 +18,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 docker compose up -d postgres redis rabbitmq
 ```
 
-Core now requires PostgreSQL. Build Core, apply its first migration, and start all development servers:
+Core requires PostgreSQL. Build Core, apply its migrations, and start all development servers:
 
 ```powershell
 npm run build --workspace @innogram/shared
@@ -28,6 +28,8 @@ npm run dev
 ```
 
 Open `http://localhost:3000` for the client. The Core API, auth service, and notifications service expose `/health` on ports 3001, 3002, and 3003 respectively. Each returns `{"status":"ok"}`.
+
+Core's migrations create the `auth`, `main`, and `notification` schemas and the initial entity tables. CRUD endpoints and request validation will be added in a later PR; see the [Core API data model](apps/core/README.md#data-model).
 
 To build and run all applications and infrastructure in containers instead, use `npm run docker:up`, then `docker compose exec core npm run migration:run --workspace core`. Stop the containers with `npm run docker:down`. The `.env` file supplies local Compose settings and is ignored by Git. Replace the placeholder passwords before using the stack outside a local development machine. Core loads the root `.env` through `@nestjs/config` when starting the app and through Node's `--env-file-if-exists` flag for migration commands. Process environment variables take precedence over file values; the other application scaffolds still use only their process environment.
 
