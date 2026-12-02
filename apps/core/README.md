@@ -1,6 +1,6 @@
 # Core API
 
-This NestJS application is the starting point for the public API. It connects to PostgreSQL through TypeORM and exposes a liveness endpoint:
+This NestJS application connects to PostgreSQL through TypeORM and exposes a liveness endpoint:
 
 ```text
 GET /health -> 200 {"status":"ok"}
@@ -18,7 +18,32 @@ The first migration creates the PostgreSQL schemas `auth`, `main`, and `notifica
 | `main` | Profile, Post, Comment, Asset, Chat, Message, ProfileConfiguration |
 | `notification` | Notification |
 
-The many-to-many relationships use explicit entities: PostAsset, ProfileFollow, ChatParticipant, MessageAsset, PostLike, CommentLike, and ProfileToProfileConfiguration. These tables have their own fields such as ordering, acceptance, and participant roles, so a bare join table would lose information. ProfileConfiguration is included because ProfileToProfileConfiguration needs a target table. Notifications also have a recipient profile so they can be associated with a user. IDs are 36-character strings intended to be assigned by application code in a later PR. The six feature modules register entity repositories; they do not expose CRUD endpoints yet.
+The many-to-many relationships use explicit entities: PostAsset, ProfileFollow, ChatParticipant, MessageAsset, PostLike, CommentLike, and ProfileToProfileConfiguration. These tables have their own fields such as ordering, acceptance, and participant roles, so a bare join table would lose information. ProfileConfiguration is included because ProfileToProfileConfiguration needs a target table. Notifications also have a recipient profile so they can be associated with a user. IDs are UUID strings assigned by application code. The six feature modules register entity repositories. Users, profiles, and posts now expose foundation HTTP endpoints.
+
+## Foundation API
+
+Swagger UI is available at `http://localhost:3001/api`; the OpenAPI JSON is at `/api-json`. The current endpoints are:
+
+| Resource | Endpoints | Notes |
+| --- | --- | --- |
+| Users | `POST /users`, `GET /users`, `GET /users/:id`, `PATCH /users/:id`, `DELETE /users/:id` | `POST` creates a basic user without credentials. `PATCH` accepts `{ "disabled": true }`. |
+| Profiles | `POST /profiles`, `GET /profiles/:id` | A profile needs an existing user ID and a unique username. |
+| Posts | `POST /posts`, `GET /posts`, `GET /posts/:id`, `PATCH /posts/:id`, `DELETE /posts/:id` | Text-only CRUD; `GET /posts` returns the latest 50. |
+
+Create a user, then use its ID to create a profile, then use the profile ID to create a post. For example, in PowerShell:
+
+```powershell
+$userRecord = Invoke-RestMethod -Method Post http://localhost:3001/users
+$profileRecord = Invoke-RestMethod -Method Post http://localhost:3001/profiles -ContentType 'application/json' -Body (@{ userId = $userRecord.id; username = 'alex_01'; displayName = 'Alex Smith'; birthday = '2000-01-01' } | ConvertTo-Json)
+$postRecord = Invoke-RestMethod -Method Post http://localhost:3001/posts -ContentType 'application/json' -Body (@{ profileId = $profileRecord.id; content = 'Hello, Innogram!' } | ConvertTo-Json)
+Invoke-RestMethod http://localhost:3001/posts
+Invoke-RestMethod -Method Patch "http://localhost:3001/posts/$($postRecord.id)" -ContentType 'application/json' -Body (@{ content = 'Updated post' } | ConvertTo-Json)
+Invoke-RestMethod -Method Delete "http://localhost:3001/posts/$($postRecord.id)"
+```
+
+Requests are validated through a global NestJS validation pipe. Invalid fields return 400, missing records return 404, and duplicate usernames or referenced user deletions return 409. An HTTP interceptor logs successful requests; a global exception filter logs failures and returns a consistent JSON error shape without exposing unexpected server errors to clients. Logs include method, URL, status, and duration, but no request bodies. Helmet sets security headers, and CORS allows the origin in `CLIENT_URL` (default `http://localhost:3000`).
+
+These endpoints establish basic CRUD and are not a finished social API. The auth service and route protection come in PR 3; uploads, feed, and post visibility come in PR 4; following and reactions come in PR 5; real-time chat comes in PR 6. Until authentication is integrated, requests can act on any record by ID. Run this API in a local development environment only.
 
 ## Run locally
 
