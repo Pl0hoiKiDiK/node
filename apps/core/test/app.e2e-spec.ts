@@ -3,7 +3,12 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
+import { randomUUID } from 'node:crypto';
 import { AppModule } from './../src/app.module';
+import { configureHttpApp } from './../src/http/configure-http-app';
+import { Post } from './../src/database/entities/post.entity';
+import { Profile } from './../src/database/entities/profile.entity';
+import { User } from './../src/database/entities/user.entity';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -15,6 +20,7 @@ describe('AppController (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    configureHttpApp(app);
     await app.init();
     dataSource = app.get(DataSource);
   }, 30_000);
@@ -115,6 +121,115 @@ describe('AppController (e2e)', () => {
         expect.objectContaining({ name: 'CHK_profiles_follows_not_self' }),
       ]),
     );
+  });
+
+  it('exposes Swagger and applies CORS and security headers', async () => {
+    await request(app.getHttpServer())
+      .get('/api/')
+      .expect(200)
+      .expect('Content-Type', /html/);
+    const docs = await request(app.getHttpServer())
+      .get('/api-json')
+      .expect(200);
+    const document = docs.body as { paths: Record<string, unknown> };
+    expect(document.paths).toHaveProperty('/users');
+    expect(document.paths).toHaveProperty('/profiles');
+    expect(document.paths).toHaveProperty('/posts');
+
+    const health = await request(app.getHttpServer())
+      .get('/health')
+      .set('Origin', process.env.CLIENT_URL || 'http://localhost:3000')
+      .expect(200);
+    expect(health.headers['access-control-allow-origin']).toBe(
+      process.env.CLIENT_URL || 'http://localhost:3000',
+    );
+    expect(health.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('creates users and profiles, then performs post CRUD with useful errors', async () => {
+    let userId: string | undefined;
+    let profileId: string | undefined;
+    let postId: string | undefined;
+
+    try {
+      const userResponse = await request(app.getHttpServer())
+        .post('/users')
+        .send({})
+        .expect(201);
+      userId = (userResponse.body as User).id;
+      expect(userId).toEqual(expect.any(String));
+
+      const username = `test_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+      const profileResponse = await request(app.getHttpServer())
+        .post('/profiles')
+        .send({
+          userId,
+          username,
+          displayName: 'Test User',
+          birthday: '2000-01-01',
+        })
+        .expect(201);
+      profileId = (profileResponse.body as Profile).id;
+      expect((profileResponse.body as Profile).userId).toBe(userId);
+
+      await request(app.getHttpServer())
+        .post('/profiles')
+        .send({
+          userId,
+          username,
+          displayName: 'Duplicate',
+          birthday: '2000-01-01',
+        })
+        .expect(409);
+
+      const created = await request(app.getHttpServer())
+        .post('/posts')
+        .send({ profileId, content: 'First post' })
+        .expect(201);
+      postId = (created.body as Post).id;
+      expect((created.body as Post).createdById).toBe(userId);
+
+      const listed = await request(app.getHttpServer())
+        .get('/posts')
+        .expect(200);
+      expect(listed.body).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: postId })]),
+      );
+
+      await request(app.getHttpServer())
+        .get(`/posts/${postId}`)
+        .expect(200)
+        .expect((res) => expect((res.body as Post).content).toBe('First post'));
+
+      await request(app.getHttpServer())
+        .patch(`/posts/${postId}`)
+        .send({ content: 'Updated post' })
+        .expect(200)
+        .expect((res) =>
+          expect((res.body as Post).content).toBe('Updated post'),
+        );
+
+      const invalid = await request(app.getHttpServer())
+        .post('/posts')
+        .send({ profileId, content: '', extra: 'not allowed' })
+        .expect(400);
+      expect((invalid.body as { message: string[] }).message).toEqual(
+        expect.arrayContaining([expect.stringContaining('property extra')]),
+      );
+      await request(app.getHttpServer())
+        .get(`/posts/${randomUUID()}`)
+        .expect(404);
+      await request(app.getHttpServer()).get('/posts/not-a-uuid').expect(400);
+      await request(app.getHttpServer()).delete(`/users/${userId}`).expect(409);
+
+      await request(app.getHttpServer()).delete(`/posts/${postId}`).expect(204);
+      await request(app.getHttpServer()).get(`/posts/${postId}`).expect(404);
+      postId = undefined;
+    } finally {
+      if (postId) await dataSource.getRepository(Post).delete(postId);
+      if (profileId) await dataSource.getRepository(Profile).delete(profileId);
+      if (userId) await dataSource.getRepository(User).delete(userId);
+    }
   });
 
   afterAll(async () => {
