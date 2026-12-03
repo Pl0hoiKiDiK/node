@@ -8,6 +8,8 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Req,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -20,21 +22,24 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { User } from '../database/entities/user.entity';
+import { AccessGuard, type AuthenticatedRequest } from '../auth/access.guard';
 import { UserResponseDto } from '../http/response.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersService } from './users.service';
 
 @ApiTags('users')
 @Controller('users')
+@UseGuards(AccessGuard)
 export class UsersController {
   constructor(private readonly users: UsersService) {}
 
   @Post()
   @ApiOperation({
-    summary: 'Create a basic user record (authentication comes in PR 3)',
+    summary: 'Create a basic user record (Admin only)',
   })
   @ApiCreatedResponse({ type: UserResponseDto })
-  create(): Promise<User> {
+  async create(@Req() request: AuthenticatedRequest): Promise<User> {
+    await this.users.requireAdmin(request.authUser!.userId);
     return this.users.create();
   }
 
@@ -56,10 +61,12 @@ export class UsersController {
   @ApiOkResponse({ type: UserResponseDto })
   @ApiBadRequestResponse({ description: 'Invalid ID or body' })
   @ApiNotFoundResponse({ description: 'User not found' })
-  update(
+  async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateUserDto,
+    @Req() request: AuthenticatedRequest,
   ): Promise<User> {
+    await this.users.requireAdmin(request.authUser!.userId);
     return this.users.update(id, dto);
   }
 
@@ -69,7 +76,11 @@ export class UsersController {
   @ApiBadRequestResponse({ description: 'Invalid user ID' })
   @ApiNotFoundResponse({ description: 'User not found' })
   @ApiConflictResponse({ description: 'User is referenced by other records' })
-  remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<void> {
+    await this.users.requireAdmin(request.authUser!.userId);
     return this.users.remove(id);
   }
 }

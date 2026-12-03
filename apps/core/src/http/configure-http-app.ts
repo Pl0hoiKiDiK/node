@@ -1,12 +1,17 @@
 import { ValidationPipe, type INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
 import { HttpExceptionFilter } from './http-exception.filter';
 import { HttpLoggingInterceptor } from './http-logging.interceptor';
 
 export function configureHttpApp(app: INestApplication): void {
   app.use(helmet());
-  app.enableCors({ origin: process.env.CLIENT_URL || 'http://localhost:3000' });
+  app.use(cookieParser());
+  app.enableCors({
+    origin: process.env.CLIENT_URL || 'http://localhost:3000',
+    credentials: true,
+  });
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -19,8 +24,9 @@ export function configureHttpApp(app: INestApplication): void {
 
   const config = new DocumentBuilder()
     .setTitle('Innogram Core API')
-    .setDescription('Foundation endpoints for users, profiles, and posts.')
-    .setVersion('2.3')
+    .setDescription('Authentication, users, profiles, and posts API.')
+    .setVersion('3.0')
+    .addCookieAuth('access_token')
     .build();
   SwaggerModule.setup('api', app, SwaggerModule.createDocument(app, config));
 }
