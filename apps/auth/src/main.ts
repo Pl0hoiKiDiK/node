@@ -1,14 +1,30 @@
-import express from 'express';
-import { HEALTH_STATUS, type HealthResponse } from '@innogram/shared';
+import { AuthService } from "./auth-service";
+import { createApp } from "./app";
+import { loadConfig } from "./config";
+import { RedisAuthRepository } from "./redis-auth-repository";
+import { UserRepository } from "./user-repository";
 
-const app = express();
+async function main(): Promise<void> {
+  const config = loadConfig();
+  const users = new UserRepository(config);
+  const sessions = new RedisAuthRepository(config);
+  await users.pool.query("SELECT 1");
+  await sessions.redis.ping();
+  const service = new AuthService(config, users, sessions);
+  const app = createApp(service);
+  const server = app.listen(config.port, () => {
+    console.log(`Auth service listening on port ${config.port}`);
+  });
 
-app.get('/health', (_request, response) => {
-  const healthResponse: HealthResponse = { status: HEALTH_STATUS.OK };
-  response.json(healthResponse);
-});
+  async function shutdown(): Promise<void> {
+    server.close();
+    await Promise.all([users.pool.end(), sessions.redis.quit()]);
+  }
+  process.once("SIGINT", () => void shutdown());
+  process.once("SIGTERM", () => void shutdown());
+}
 
-const port = Number(process.env.PORT ?? 3002);
-app.listen(port, () => {
-  console.log(`Auth service listening on port ${port}`);
+void main().catch((error: unknown) => {
+  console.error("Auth service failed to start:", error);
+  process.exitCode = 1;
 });

@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, UnauthorizedException } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
@@ -9,20 +9,54 @@ import { configureHttpApp } from './../src/http/configure-http-app';
 import { Post } from './../src/database/entities/post.entity';
 import { Profile } from './../src/database/entities/profile.entity';
 import { User } from './../src/database/entities/user.entity';
+import {
+  AccessGuard,
+  type AuthenticatedRequest,
+} from './../src/auth/access.guard';
+import { AuthClientService } from './../src/auth/auth-client.service';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
   let dataSource: DataSource;
+  let adminId: string;
+  let currentActorId: string | undefined;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideGuard(AccessGuard)
+      .useValue({
+        canActivate(context: {
+          switchToHttp(): { getRequest(): AuthenticatedRequest };
+        }): boolean {
+          if (!currentActorId)
+            throw new UnauthorizedException('Access token required');
+          context.switchToHttp().getRequest().authUser = {
+            userId: currentActorId,
+            tokenId: 'test',
+            expiresAt: Math.floor(Date.now() / 1000) + 60,
+            profileComplete: true,
+            profileId: null,
+          };
+          return true;
+        },
+      })
+      .compile();
 
     app = moduleFixture.createNestApplication();
     configureHttpApp(app);
     await app.init();
     dataSource = app.get(DataSource);
+    adminId = randomUUID();
+    await dataSource.getRepository(User).save({
+      id: adminId,
+      role: 'Admin',
+      disabled: false,
+      createdById: null,
+      updatedById: null,
+    });
+    currentActorId = adminId;
   }, 30_000);
 
   it('/health (GET)', () => {
@@ -146,6 +180,53 @@ describe('AppController (e2e)', () => {
     expect(health.headers['x-content-type-options']).toBe('nosniff');
   });
 
+  it('requires an authenticated user for data routes', async () => {
+    currentActorId = undefined;
+    try {
+      await request(app.getHttpServer()).get('/posts').expect(401);
+    } finally {
+      currentActorId = adminId;
+    }
+  });
+
+  it('requires the browser OAuth state cookie on Google callback', async () => {
+    const authClient = app.get(AuthClientService);
+    const redirectUrl =
+      'https://accounts.google.com/o/oauth2/v2/auth?state=test-state';
+    const get = jest.spyOn(authClient, 'get').mockResolvedValueOnce({
+      redirectUrl,
+    });
+    const exchange = jest.spyOn(authClient, 'post').mockResolvedValueOnce({
+      accessToken: 'test-access',
+      refreshToken: 'test-refresh',
+      accessExpiresIn: 900,
+      refreshExpiresIn: 3600,
+      profileComplete: true,
+      profileId: randomUUID(),
+    });
+    try {
+      const login = await request(app.getHttpServer())
+        .get('/auth/login/google')
+        .expect(302);
+      const stateCookie = login.headers['set-cookie'];
+      expect(stateCookie).toEqual(
+        expect.arrayContaining([expect.stringContaining('google_oauth_state=')]),
+      );
+      await request(app.getHttpServer())
+        .get('/auth/google/callback?code=test-code&state=test-state')
+        .expect(400);
+      expect(exchange).not.toHaveBeenCalled();
+      await request(app.getHttpServer())
+        .get('/auth/google/callback?code=test-code&state=test-state')
+        .set('Cookie', stateCookie)
+        .expect(302);
+      expect(exchange).toHaveBeenCalledTimes(1);
+    } finally {
+      get.mockRestore();
+      exchange.mockRestore();
+    }
+  });
+
   it('creates users and profiles, then performs post CRUD with useful errors', async () => {
     let userId: string | undefined;
     let profileId: string | undefined;
@@ -158,6 +239,7 @@ describe('AppController (e2e)', () => {
         .expect(201);
       userId = (userResponse.body as User).id;
       expect(userId).toEqual(expect.any(String));
+      currentActorId = userId;
 
       const username = `test_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
       const profileResponse = await request(app.getHttpServer())
@@ -188,6 +270,13 @@ describe('AppController (e2e)', () => {
         .expect(201);
       postId = (created.body as Post).id;
       expect((created.body as Post).createdById).toBe(userId);
+
+      currentActorId = adminId;
+      await request(app.getHttpServer())
+        .patch(`/posts/${postId}`)
+        .send({ content: 'Not my post' })
+        .expect(403);
+      currentActorId = userId;
 
       const listed = await request(app.getHttpServer())
         .get('/posts')
@@ -220,12 +309,16 @@ describe('AppController (e2e)', () => {
         .get(`/posts/${randomUUID()}`)
         .expect(404);
       await request(app.getHttpServer()).get('/posts/not-a-uuid').expect(400);
+      await request(app.getHttpServer()).delete(`/users/${userId}`).expect(403);
+      currentActorId = adminId;
       await request(app.getHttpServer()).delete(`/users/${userId}`).expect(409);
+      currentActorId = userId;
 
       await request(app.getHttpServer()).delete(`/posts/${postId}`).expect(204);
       await request(app.getHttpServer()).get(`/posts/${postId}`).expect(404);
       postId = undefined;
     } finally {
+      currentActorId = adminId;
       if (postId) await dataSource.getRepository(Post).delete(postId);
       if (profileId) await dataSource.getRepository(Profile).delete(profileId);
       if (userId) await dataSource.getRepository(User).delete(userId);
@@ -234,6 +327,8 @@ describe('AppController (e2e)', () => {
 
   afterAll(async () => {
     if (app) {
+      if (dataSource && adminId)
+        await dataSource.getRepository(User).delete(adminId);
       await app.close();
     }
   });
