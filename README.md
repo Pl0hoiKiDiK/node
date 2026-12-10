@@ -29,7 +29,7 @@ npm run dev
 
 Open `http://localhost:3000` for the client. The Core API, auth service, and notifications service expose `/health` on ports 3001, 3002, and 3003 respectively. Each returns `{"status":"ok"}`.
 
-Core's migrations create the `auth`, `main`, and `notification` schemas and the initial entity tables. Open `http://localhost:3001/api` for the Core Swagger UI. See the [Core API guide](apps/core/README.md) for protected data routes and the [Auth guide](apps/auth/README.md) for signup, login, refresh, logout, and Google OAuth setup.
+Core's migrations create the `auth`, `main`, and `notification` schemas and the initial entity tables. Open `http://localhost:3001/api` for the Core Swagger UI. See the [Core API guide](apps/core/README.md) for post CRUD, media upload, feed, and protected data routes, and the [Auth guide](apps/auth/README.md) for signup, login, refresh, logout, and Google OAuth setup.
 
 To build and run all applications and infrastructure in containers instead, use `npm run docker:up`, then `docker compose exec core npm run migration:run --workspace core`. Stop the containers with `npm run docker:down`. The `.env` file supplies local Compose settings and is ignored by Git. Replace placeholder credentials before starting the stack. Core loads the root `.env` through `@nestjs/config`, and Auth loads it through Node's `--env-file-if-exists` flag. Process environment variables take precedence over file values.
 
@@ -51,7 +51,7 @@ Copy `.env.example` to `.env` before running Docker Compose. Compose reads `.env
 | `JWT_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`, `COOKIE_SECURE` | Token lifetimes and HTTPS-only cookie setting |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` | Optional Google OAuth web client credentials and callback URL |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Email delivery placeholders for the later notifications implementation |
-| `UPLOAD_PATH`, `MAX_FILE_SIZE` | File upload placeholders for later features |
+| `UPLOAD_PATH`, `MAX_FILE_SIZE` | Core media directory and maximum size per uploaded file in bytes (default 10 MiB) |
 | `NODE_ENV`, `LOG_LEVEL` | Development mode and logging level placeholders |
 
 Never commit `.env` or real passwords, tokens, and OAuth credentials. `.env.example` contains development placeholders only.

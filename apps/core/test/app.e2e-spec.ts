@@ -210,7 +210,9 @@ describe('AppController (e2e)', () => {
         .expect(302);
       const stateCookie = login.headers['set-cookie'];
       expect(stateCookie).toEqual(
-        expect.arrayContaining([expect.stringContaining('google_oauth_state=')]),
+        expect.arrayContaining([
+          expect.stringContaining('google_oauth_state='),
+        ]),
       );
       await request(app.getHttpServer())
         .get('/auth/google/callback?code=test-code&state=test-state')
@@ -281,7 +283,7 @@ describe('AppController (e2e)', () => {
       const listed = await request(app.getHttpServer())
         .get('/posts')
         .expect(200);
-      expect(listed.body).toEqual(
+      expect((listed.body as { items: Post[] }).items).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: postId })]),
       );
 

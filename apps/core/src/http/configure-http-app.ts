@@ -24,8 +24,8 @@ export function configureHttpApp(app: INestApplication): void {
 
   const config = new DocumentBuilder()
     .setTitle('Innogram Core API')
-    .setDescription('Authentication, users, profiles, and posts API.')
-    .setVersion('3.0')
+    .setDescription('Authentication, users, profiles, posts, and media API.')
+    .setVersion('4.0')
     .addCookieAuth('access_token')
     .build();
   SwaggerModule.setup('api', app, SwaggerModule.createDocument(app, config));

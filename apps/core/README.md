@@ -29,7 +29,10 @@ Swagger UI is available at `http://localhost:3001/api`; the OpenAPI JSON is at `
 | Auth | `POST /auth/signup`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`, Google OAuth routes | Core forwards authentication to the Express service and sets HttpOnly cookies. |
 | Users | `POST /users`, `GET /users`, `GET /users/:id`, `PATCH /users/:id`, `DELETE /users/:id` | All require a valid access token; create, update, and delete require an Admin user. |
 | Profiles | `POST /profiles`, `GET /profiles/:id` | A signed-in user can create only their own profile. |
-| Posts | `POST /posts`, `GET /posts`, `GET /posts/:id`, `PATCH /posts/:id`, `DELETE /posts/:id` | All require a valid access token; only the owner can create, edit, or delete their posts. `GET /posts` returns the latest 50. |
+| Posts | `POST /posts`, `GET /posts`, `GET /posts/:id`, `PATCH /posts/:id`, `DELETE /posts/:id` | A signed-in user can create, edit, and delete posts on their own profile. `GET /posts` lists visible, non-archived posts. |
+| Post views | `GET /posts/feed`, `GET /posts/mine`, `GET /posts/search?q=...` | The feed contains your posts and posts from accepted follows; `mine` includes your archived posts; search matches visible captions. |
+| Archive | `PATCH /posts/:id/archive`, `PATCH /posts/:id/unarchive` | The owner can hide or restore a post. Archived posts are absent from lists, feeds, and other users' direct requests. |
+| Media | `POST /assets`, `GET /assets/:id`, `GET /assets/:id/file`, `DELETE /assets/:id` | Upload one file as multipart field `file`; attach its ID to a post; delete it only after detaching it from every post. |
 
 Sign up to create a user and profile together, then use the returned profile ID to create a post. For example, in PowerShell:
 
@@ -41,9 +44,13 @@ Invoke-RestMethod -Method Patch "http://localhost:3001/posts/$($postRecord.id)" 
 Invoke-RestMethod -Method Delete "http://localhost:3001/posts/$($postRecord.id)" -WebSession $authSession
 ```
 
+To add media, upload each image or video to `POST /assets` with the multipart field named `file`, then pass the returned IDs in `assetIds` when creating or updating a post. The order of IDs becomes the display order. An update with `assetIds: []` removes all attachments from that post; it does not delete the uploaded files. The asset owner can delete detached files with `DELETE /assets/:id`. A post accepts at most 10 distinct assets owned by its creator. Uploads accept PNG, JPEG, WebP, MP4, and WebM files up to `MAX_FILE_SIZE` bytes (10 MiB by default). `GET /assets/:id/file` supports byte-range requests so a video client can seek within a file. Uploaded files are saved under `UPLOAD_PATH`; Docker Compose stores them in the `uploads_data` volume. Keep this directory/volume when you want files to remain available.
+
+All post list endpoints accept `page` (default 1, maximum 1,000,000), `limit` (default 20, maximum 50), `sortBy=createdAt|updatedAt`, and `sortOrder=ASC|DESC`. They return `{ "items": [...], "page": 1, "limit": 20, "total": 42 }`. `GET /posts` can also filter by `profileId` and search captions with `q`; `/posts/search` requires `q`. Results exclude archived posts and posts from private profiles unless you own or are accepted as a follower of the profile. `/posts/feed` includes your own non-archived posts and posts from profiles you follow, ordered by `updatedAt` descending by default. Follow management is planned for PR 5; until then, the feed uses existing `profiles_follows` records.
+
 Requests are validated through a global NestJS validation pipe. Invalid fields return 400, missing records return 404, and duplicate usernames or referenced user deletions return 409. An HTTP interceptor logs successful requests; a global exception filter logs failures and returns a consistent JSON error shape without exposing unexpected server errors to clients. Logs include method, URL, status, and duration, but no request bodies. Helmet sets security headers, and CORS allows the origin in `CLIENT_URL` (default `http://localhost:3000`).
 
-These endpoints establish basic CRUD and authentication, but are not a finished social API. Uploads, feed, and post visibility come in PR 4; following and reactions come in PR 5; real-time chat comes in PR 6.
+These endpoints establish authentication, post CRUD, media storage, and a basic feed. Following and reactions come in PR 5; real-time chat comes in PR 6.
 
 ## Run locally
 
