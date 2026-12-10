@@ -8,6 +8,8 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Req,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -19,6 +21,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Post as PostEntity } from '../database/entities/post.entity';
+import { AccessGuard, type AuthenticatedRequest } from '../auth/access.guard';
 import { PostResponseDto } from '../http/response.dto';
 import { CreatePostDto } from './dto/create-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
@@ -26,6 +29,7 @@ import { PostsService } from './posts.service';
 
 @ApiTags('posts')
 @Controller('posts')
+@UseGuards(AccessGuard)
 export class PostsController {
   constructor(private readonly posts: PostsService) {}
 
@@ -34,8 +38,11 @@ export class PostsController {
   @ApiCreatedResponse({ type: PostResponseDto })
   @ApiBadRequestResponse({ description: 'Invalid post data' })
   @ApiNotFoundResponse({ description: 'Profile not found' })
-  create(@Body() dto: CreatePostDto): Promise<PostEntity> {
-    return this.posts.create(dto);
+  create(
+    @Body() dto: CreatePostDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<PostEntity> {
+    return this.posts.create(dto, request.authUser!.userId);
   }
 
   @Get()
@@ -59,8 +66,9 @@ export class PostsController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdatePostDto,
+    @Req() request: AuthenticatedRequest,
   ): Promise<PostEntity> {
-    return this.posts.update(id, dto);
+    return this.posts.update(id, dto, request.authUser!.userId);
   }
 
   @Delete(':id')
@@ -68,7 +76,10 @@ export class PostsController {
   @ApiNoContentResponse()
   @ApiBadRequestResponse({ description: 'Invalid post ID' })
   @ApiNotFoundResponse({ description: 'Post not found' })
-  remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    return this.posts.remove(id);
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<void> {
+    return this.posts.remove(id, request.authUser!.userId);
   }
 }

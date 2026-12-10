@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -14,6 +15,12 @@ export class UsersService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
   ) {}
+
+  async requireAdmin(actorId: string): Promise<void> {
+    const actor = await this.findOne(actorId);
+    if (actor.role !== 'Admin')
+      throw new ForbiddenException('Admin role required');
+  }
 
   create(): Promise<User> {
     return this.users.save(
