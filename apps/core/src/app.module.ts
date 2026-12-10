@@ -13,7 +13,7 @@ import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ envFilePath: '../../.env' }),
+    ConfigModule.forRoot({ envFilePath: '../../.env', isGlobal: true }),
     TypeOrmModule.forRootAsync({ useFactory: getDatabaseOptions }),
     AuthModule,
     UsersModule,

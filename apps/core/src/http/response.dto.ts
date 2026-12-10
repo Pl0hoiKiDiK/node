@@ -68,4 +68,41 @@ export class PostResponseDto extends AuditedResponseDto {
 
   @ApiProperty()
   isArchived!: boolean;
+
+  @ApiProperty({ type: () => [AssetResponseDto] })
+  assets!: AssetResponseDto[];
+}
+
+export class AssetResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  fileName!: string;
+
+  @ApiProperty()
+  fileType!: string;
+
+  @ApiProperty()
+  fileSize!: number;
+
+  @ApiProperty()
+  orderIndex!: number;
+
+  @ApiProperty({ example: '/assets/00000000-0000-4000-8000-000000000000/file' })
+  url!: string;
+}
+
+export class PostPageResponseDto {
+  @ApiProperty({ type: () => [PostResponseDto] })
+  items!: PostResponseDto[];
+
+  @ApiProperty()
+  page!: number;
+
+  @ApiProperty()
+  limit!: number;
+
+  @ApiProperty()
+  total!: number;
 }
